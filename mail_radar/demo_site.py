@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -101,12 +102,15 @@ def build_single_file_demo_html(
     safe_json = json.dumps(payload).replace("</", "<\\/")
     embedded = f'<script type="application/json" id="embedded-radar-data">{safe_json}</script>'
 
-    out_html = html_src.replace(
-        '<link rel="stylesheet" href="styles.css" />',
-        f"<style>\n{css_src}\n</style>",
-    ).replace(
-        '<script src="app.js" defer></script>',
-        f"{embedded}\n<script>\n{js_src}\n</script>",
+    out_html = re.sub(
+        r'<link[^>]+href=["\'](?:\./)?styles\.css["\'][^>]*>',
+        lambda _: f"<style>\n{css_src}\n</style>",
+        html_src,
+    )
+    out_html = re.sub(
+        r'<script[^>]+src=["\'](?:\./)?app\.js["\'][^>]*></script>',
+        lambda _: f'{embedded}\n<script type="module">\n{js_src}\n</script>',
+        out_html,
     )
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(out_html, encoding="utf-8")

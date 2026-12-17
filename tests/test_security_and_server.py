@@ -227,7 +227,7 @@ class TestSecurityAndProductization(unittest.TestCase):
         for path in repo_root.rglob("*"):
             if not path.is_file():
                 continue
-            if any(part in (".git", "__pycache__", ".venv") for part in path.parts):
+            if any(part in (".git", "__pycache__", ".venv", "node_modules") for part in path.parts):
                 continue
             if path.name == Path(__file__).name:
                 continue

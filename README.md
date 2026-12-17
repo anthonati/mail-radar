@@ -82,5 +82,11 @@ Deploy the [`demo-site/`](demo-site/) directory as a static Vercel project (no b
 ## Development & Tests
 
 ```bash
+# Python backend & security tests
 python3 -m unittest discover -s tests -v
+
+# Strict TypeScript UI (typecheck + ESLint strictTypeChecked + Vite build -> mail_radar/web/)
+cd web
+pnpm install
+pnpm build
 ```

@@ -9,7 +9,7 @@ build/
 .pytest_cache/
 .DS_Store
 
-# Never commit local email state, tokens, secrets, or generated reports
+# Never commit local email state, tokens, secrets, or personal reports
 *.db
 *.db-journal
 *.db-wal
@@ -21,4 +21,7 @@ config.json
 .env
 .env.*
 reports/
-*.html
+!demo-site/
+!demo-site/*
+!mail_radar/web/
+!mail_radar/web/*

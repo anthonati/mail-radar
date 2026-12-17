@@ -4,9 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mail-radar"
-version = "0.1.0"
-description = "Personal Gmail radar and maintainer: deadlines, subscription price hikes, and unsubscribe candidates."
+version = "0.2.0"
+description = "Local-first Gmail radar for deadlines, subscription price hikes, and safe inbox hygiene."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = []
 
@@ -15,3 +16,6 @@ mail-radar = "mail_radar.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["mail_radar*"]
+
+[tool.setuptools.package-data]
+mail_radar = ["web/*.html", "web/*.css", "web/*.js"]

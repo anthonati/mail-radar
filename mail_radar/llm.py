@@ -1,4 +1,4 @@
-"""Swappable subscription-CLI LLM adapters (no paid API key required)."""
+"""Swappable LLM extraction adapters: subscription CLIs, local Ollama, and BYO API keys."""
 
 from __future__ import annotations
 
@@ -7,12 +7,24 @@ import os
 import re
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from mail_radar.config import Config
+from mail_radar.config import Config, sanitize_http_url
+
+SUPPORTED_BACKENDS = (
+    "claude",
+    "agy",
+    "codex",
+    "ollama",
+    "gemini-api",
+    "openai-api",
+    "heuristic",
+)
 
 EXTRACTION_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -137,7 +149,7 @@ For each email in the batch, return an entry in `results` with its exact `email_
    an upcoming renewal with a meaningful cost (`upcoming_renewal`), or material fee/agreement changes
    (`term_change`). Populate `old_amount_usd` and `new_amount_usd` whenever mentioned.
 
-Be concise, accurate, and conservative (return null rather than hallucinating)."""
+Return strictly valid JSON matching the schema with top-level key `results`. Be conservative rather than hallucinating."""
 
 
 @dataclass
@@ -175,15 +187,16 @@ def build_batch_prompt(items: list[BatchEmailInput], today_iso: str) -> str:
 def _extract_json_payload(raw_stdout: str) -> dict[str, Any]:
     text = raw_stdout.strip()
     if not text:
-        raise RuntimeError("LLM CLI returned empty output.")
+        raise RuntimeError("LLM backend returned empty output.")
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S).strip()
     try:
         parsed = json.loads(text)
     except ValueError:
-        # Fallback: locate outermost JSON object in stdout
         start = text.find("{")
         end = text.rfind("}")
         if start == -1 or end <= start:
-            raise RuntimeError(f"LLM CLI returned non-JSON output: {text[:300]}")
+            raise RuntimeError(f"LLM backend returned non-JSON output: {text[:300]}")
         parsed = json.loads(text[start : end + 1])
 
     if isinstance(parsed, dict):
@@ -192,13 +205,28 @@ def _extract_json_payload(raw_stdout: str) -> dict[str, Any]:
         if "results" in parsed and isinstance(parsed["results"], list):
             return parsed
         if isinstance(parsed.get("result"), str):
-            inner = parsed["result"].strip()
-            if inner.startswith("```"):
-                inner = re.sub(r"^```(?:json)?\s*|\s*```$", "", inner, flags=re.S).strip()
-            inner_parsed = json.loads(inner)
-            if isinstance(inner_parsed, dict):
-                return inner_parsed
-    raise RuntimeError(f"Unexpected JSON structure from LLM CLI: {str(parsed)[:300]}")
+            return _extract_json_payload(parsed["result"])
+    raise RuntimeError(f"Unexpected JSON structure from LLM backend: {str(parsed)[:300]}")
+
+
+def _post_json(
+    url: str, payload: dict[str, Any], headers: dict[str, str], timeout: int = 90
+) -> dict[str, Any]:
+    safe_url = sanitize_http_url(url)
+    if not safe_url:
+        raise ValueError(f"Invalid HTTP(S) URL: {url!r}")
+    body = json.dumps(payload).encode("utf-8")
+    req_headers = {"Content-Type": "application/json", "Accept": "application/json", **headers}
+    req = urllib.request.Request(safe_url, data=body, headers=req_headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"LLM HTTP request failed ({exc.code}): {err_body[:300]}") from exc
+
+
+# --- Subscription CLI backends ---
 
 
 class ClaudeCLIExtractor:
@@ -344,6 +372,114 @@ class CodexCLIExtractor:
         return list(payload.get("results") or [])
 
 
+# --- Local Ollama & BYO API HTTP backends (pure stdlib) ---
+
+
+class OllamaExtractor:
+    """100% local extraction via Ollama's /api/chat structured JSON endpoint."""
+
+    def __init__(
+        self, model: str = "qwen2.5:7b", host: str = "http://127.0.0.1:11434", timeout: int = 180
+    ) -> None:
+        self.model = model or "qwen2.5:7b"
+        self.host = host.rstrip("/")
+        self.timeout = timeout
+
+    def extract_batch(self, items: list[BatchEmailInput]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        today = datetime.now().strftime("%Y-%m-%d")
+        payload = {
+            "model": self.model,
+            "stream": False,
+            "format": EXTRACTION_SCHEMA,
+            "options": {"temperature": 0},
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_batch_prompt(items, today)},
+            ],
+        }
+        data = _post_json(f"{self.host}/api/chat", payload, {}, timeout=self.timeout)
+        content = (data.get("message") or {}).get("content") or ""
+        parsed = _extract_json_payload(content)
+        return list(parsed.get("results") or [])
+
+
+class GeminiAPIExtractor:
+    """BYO Gemini API key backend using x-goog-api-key header (never in URL)."""
+
+    def __init__(
+        self, model: str = "gemini-2.5-flash", api_key: str = "", timeout: int = 90
+    ) -> None:
+        self.model = model or "gemini-2.5-flash"
+        self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
+        self.timeout = timeout
+
+    def extract_batch(self, items: list[BatchEmailInput]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        if not self.api_key:
+            raise RuntimeError("Missing GEMINI_API_KEY environment variable for gemini-api backend.")
+        today = datetime.now().strftime("%Y-%m-%d")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        payload = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": build_batch_prompt(items, today)}]}],
+            "generationConfig": {
+                "temperature": 0,
+                "responseMimeType": "application/json",
+            },
+        }
+        data = _post_json(url, payload, {"x-goog-api-key": self.api_key}, timeout=self.timeout)
+        candidates = data.get("candidates") or []
+        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+        text = "".join(str(p.get("text") or "") for p in parts)
+        parsed = _extract_json_payload(text)
+        return list(parsed.get("results") or [])
+
+
+class OpenAIAPIExtractor:
+    """BYO OpenAI-compatible API backend (OpenAI, OpenRouter, LM Studio, vLLM)."""
+
+    def __init__(
+        self,
+        model: str = "gpt-4o-mini",
+        api_key: str = "",
+        base_url: str = "https://api.openai.com/v1",
+        timeout: int = 90,
+    ) -> None:
+        self.model = model or "gpt-4o-mini"
+        self.api_key = api_key or os.environ.get("OPENAI_API_KEY", "").strip()
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+
+    def extract_batch(self, items: list[BatchEmailInput]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        if not self.api_key:
+            raise RuntimeError("Missing OPENAI_API_KEY environment variable for openai-api backend.")
+        today = datetime.now().strftime("%Y-%m-%d")
+        payload = {
+            "model": self.model,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_batch_prompt(items, today)},
+            ],
+        }
+        data = _post_json(
+            f"{self.base_url}/chat/completions",
+            payload,
+            {"Authorization": f"Bearer {self.api_key}"},
+            timeout=self.timeout,
+        )
+        choices = data.get("choices") or []
+        content = ((choices[0].get("message") or {}).get("content") or "") if choices else ""
+        parsed = _extract_json_payload(content)
+        return list(parsed.get("results") or [])
+
+
 # --- Offline deterministic heuristic extractor (for demo / tests / offline fallback) ---
 
 _MONTHS = {
@@ -392,7 +528,9 @@ def _to_float(val: str | None) -> float | None:
 
 def _infer_vendor(item: BatchEmailInput) -> str:
     if item.from_name:
-        cleaned = re.sub(r"\b(billing|support|notifications?|noreply|no-reply|team)\b", "", item.from_name, flags=re.I).strip(" -|")
+        cleaned = re.sub(
+            r"\b(billing|support|notifications?|noreply|no-reply|team)\b", "", item.from_name, flags=re.I
+        ).strip(" -|")
         if cleaned:
             return cleaned
     domain = item.from_email.split("@")[-1] if "@" in item.from_email else item.from_email
@@ -451,7 +589,9 @@ class HeuristicExtractor:
                     "category": category,
                     "due_date": due_date,
                     "urgency": urgency,
-                    "action_summary": it.body_redacted.splitlines()[0][:180] if it.body_redacted else it.subject,
+                    "action_summary": it.body_redacted.splitlines()[0][:180]
+                    if it.body_redacted
+                    else it.subject,
                 }
 
             # 2) Price hike / renewal notice detection
@@ -548,9 +688,28 @@ def create_extractor(cfg: Config) -> Extractor:
     if backend == "claude":
         return ClaudeCLIExtractor(model=cfg.llm_model, timeout=cfg.llm_timeout_seconds)
     if backend == "agy":
-        return AgyCLIExtractor(model=cfg.llm_model if cfg.llm_model != "haiku" else "", timeout=cfg.llm_timeout_seconds)
+        return AgyCLIExtractor(
+            model=cfg.llm_model if cfg.llm_model != "haiku" else "",
+            timeout=cfg.llm_timeout_seconds,
+        )
     if backend == "codex":
-        return CodexCLIExtractor(model=cfg.llm_model if cfg.llm_model != "haiku" else "", timeout=cfg.llm_timeout_seconds)
+        return CodexCLIExtractor(
+            model=cfg.llm_model if cfg.llm_model != "haiku" else "",
+            timeout=cfg.llm_timeout_seconds,
+        )
+    if backend == "ollama":
+        model = cfg.llm_model if cfg.llm_model != "haiku" else "qwen2.5:7b"
+        host = os.environ.get("OLLAMA_HOST") or cfg.ollama_host
+        return OllamaExtractor(model=model, host=host, timeout=max(cfg.llm_timeout_seconds, 180))
+    if backend == "gemini-api":
+        model = cfg.llm_model if cfg.llm_model != "haiku" else "gemini-2.5-flash"
+        return GeminiAPIExtractor(model=model, timeout=cfg.llm_timeout_seconds)
+    if backend == "openai-api":
+        model = cfg.llm_model if cfg.llm_model != "haiku" else "gpt-4o-mini"
+        base_url = os.environ.get("OPENAI_BASE_URL") or cfg.openai_base_url
+        return OpenAIAPIExtractor(model=model, base_url=base_url, timeout=cfg.llm_timeout_seconds)
     if backend in ("heuristic", "mock", "offline"):
         return HeuristicExtractor()
-    raise ValueError(f"Unknown llm_backend: {backend!r} (expected claude, agy, codex, or heuristic)")
+    raise ValueError(
+        f"Unknown llm_backend: {backend!r} (expected one of {', '.join(SUPPORTED_BACKENDS)})"
+    )

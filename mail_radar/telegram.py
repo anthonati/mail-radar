@@ -94,7 +94,7 @@ def send_telegram_digest(
     if not token or not chat_id:
         raise RuntimeError(
             "Telegram credentials not found. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID "
-            "(or configure them in ~/.mail-radar/config.json or ~/.agentkit/config)."
+            "(or configure them in ~/.mail-radar/config.json)."
         )
 
     base = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org")

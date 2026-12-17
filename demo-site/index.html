@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>mail-radar — Personal Gmail Radar &amp; Inbox Maintainer</title>
+  <meta name="description" content="Local-first Gmail radar for deadlines, subscription price hikes, and safe unsubscribe cleanup." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-row">
+          <h1>mail-radar</h1>
+          <span id="mode-pill" class="pill pill-info">Loading…</span>
+        </div>
+        <p class="subtitle">Local-first Gmail radar for deadlines, subscription price hikes, and safe inbox hygiene.</p>
+      </div>
+      <div class="topbar-actions">
+        <label class="visually-hidden" for="search-input">Search items</label>
+        <input id="search-input" class="search-input" type="search" placeholder="Filter vendor, subject, domain…" autocomplete="off" />
+        <button id="reset-demo-btn" class="btn btn-ghost hidden" type="button">Reset demo</button>
+        <button id="theme-toggle" class="btn btn-ghost" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </header>
+
+    <div id="demo-banner" class="banner hidden" role="note">
+      <div class="banner-text">
+        <strong>Interactive Portfolio Demo</strong> — Running on synthetic inbox data in your browser. Click <em>Done</em>, <em>Snooze</em>, <em>Acknowledge</em>, <em>Allowlist</em>, or <em>Inspect</em> to try the full workflow. No Gmail login or server required.
+      </div>
+      <button id="banner-run-btn" class="btn btn-sm btn-primary" type="button">Run locally</button>
+    </div>
+
+    <section id="kpi-grid" class="kpi-grid" aria-label="Summary metrics"></section>
+
+    <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+      <button class="tab active" role="tab" aria-selected="true" data-tab="actions" type="button">
+        Action Needed <span id="tab-count-actions" class="tab-badge">0</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="prices" type="button">
+        Price Hikes &amp; Subs <span id="tab-count-prices" class="tab-badge">0</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="cleanup" type="button">
+        Unsubscribe &amp; Spam <span id="tab-count-cleanup" class="tab-badge">0</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="about" type="button">
+        How It Works &amp; Install
+      </button>
+    </nav>
+
+    <main id="main-content">
+      <section id="panel-actions" class="panel active" role="tabpanel">
+        <div class="panel-header">
+          <div>
+            <h2>Action Needed Soon</h2>
+            <p class="muted">Deadlines, renewals, and government/account notices deduplicated across reminder threads.</p>
+          </div>
+          <div class="chip-group" role="group" aria-label="Action item filter">
+            <button class="chip active" data-action-filter="open" type="button">Open</button>
+            <button class="chip" data-action-filter="all" type="button">All</button>
+          </div>
+        </div>
+        <div id="actions-list" class="card-list"></div>
+      </section>
+
+      <section id="panel-prices" class="panel" role="tabpanel">
+        <div class="panel-header">
+          <div>
+            <h2>Price Hikes &amp; Upcoming Renewals</h2>
+            <p class="muted">Combines forward-looking rate-increase notices with historical recurring receipt comparisons.</p>
+          </div>
+          <div class="chip-group" role="group" aria-label="Price alert filter">
+            <button class="chip active" data-alert-filter="open" type="button">Open</button>
+            <button class="chip" data-alert-filter="all" type="button">All</button>
+          </div>
+        </div>
+
+        <div id="hike-chart-card" class="section-card hidden">
+          <div class="section-card-head">
+            <h3>Detected Price Increases</h3>
+            <span id="hike-impact-pill" class="badge badge-red"></span>
+          </div>
+          <div id="hike-chart" class="bar-chart"></div>
+        </div>
+
+        <div id="alerts-list" class="card-list"></div>
+
+        <div class="section-card ledger-card">
+          <div class="section-card-head">
+            <h3>Recurring Charge Ledger</h3>
+            <span class="muted small">Built from 4-month general sync + 14-month targeted receipt lookup</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Vendor</th>
+                  <th>Cadence</th>
+                  <th>Latest</th>
+                  <th>Previous</th>
+                  <th>Change</th>
+                  <th>Last Seen</th>
+                  <th>Next Renewal</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-cleanup" class="panel" role="tabpanel">
+        <div class="panel-header">
+          <div>
+            <h2>Spam &amp; Unsubscribe Candidates</h2>
+            <p class="muted">Separates SPF/DKIM-verified bulk senders (safe unsubscribe) from unverified spam (never click unsubscribe).</p>
+          </div>
+          <div class="chip-group" role="group" aria-label="Cleanup filter">
+            <button class="chip active" data-cleanup-filter="all" type="button">All</button>
+            <button class="chip" data-cleanup-filter="safe_unsubscribe" type="button">Safe Unsub</button>
+            <button class="chip" data-cleanup-filter="block_or_spam" type="button">Block / Spam</button>
+            <button class="chip" data-cleanup-filter="filter_archive" type="button">Filter</button>
+          </div>
+        </div>
+        <div id="cleanup-list" class="card-list"></div>
+
+        <div class="section-card allowlist-card">
+          <div class="section-card-head">
+            <h3>Protected Sender Allowlist</h3>
+            <span class="muted small">Allowlisted domains and addresses are never flagged for cleanup</span>
+          </div>
+          <div id="allowlist-chips" class="allowlist-chips"></div>
+        </div>
+      </section>
+
+      <section id="panel-about" class="panel" role="tabpanel">
+        <div class="about-grid">
+          <div class="section-card">
+            <h3>Privacy-First Architecture</h3>
+            <ol class="arch-list">
+              <li><strong>Read-only Gmail OAuth2 PKCE</strong> — requests only <code>gmail.readonly</code>. Tokens (<code>0600</code>) and SQLite stay on your machine.</li>
+              <li><strong>Zero-cost deterministic pre-filter</strong> — skips promos and casual mail before any LLM call, while keeping renewal/billing emails even when they include <code>List-Unsubscribe</code>.</li>
+              <li><strong>PII redaction before extraction</strong> — scrubs SSNs, card numbers, OTP codes, JWTs, URL tokens, and full account numbers (retaining only last 4 digits).</li>
+              <li><strong>Prompt-injection isolation</strong> — runs CLI models with tools disabled (<code>--tools ""</code>), no session persistence, strict JSON schema, and empty temp working directory.</li>
+              <li><strong>Bring your own backend</strong> — works with Claude/Codex/Agy CLIs, local <strong>Ollama</strong> (100% offline), or BYO Gemini/OpenAI API keys.</li>
+            </ol>
+          </div>
+
+          <div class="section-card">
+            <h3>Run Locally in 2 Minutes</h3>
+            <pre class="code-block"><code>git clone https://github.com/anthonati/mail-radar.git
+cd mail-radar
+
+# 1. Try the interactive demo locally (no Gmail setup)
+python3 -m mail_radar demo
+python3 -m mail_radar --data-dir ~/.mail-radar/demo serve
+
+# 2. Configure your preferred LLM backend &amp; schedule
+python3 -m mail_radar init
+python3 -m mail_radar auth --client-secret ~/Downloads/client_secret.json
+python3 -m mail_radar run --open
+python3 -m mail_radar schedule install</code></pre>
+            <p class="muted small">Pure Python 3.11+ standard library — zero third-party pip dependencies required.</p>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <h3>Live Redaction Example (What Leaves vs. Stays Local)</h3>
+          <div class="redaction-compare">
+            <div>
+              <div class="small muted">Raw email snippet (stays in local SQLite)</div>
+              <pre class="code-block"><code>Policy # TP-44991822. Card 4111-2222-3333-4242 on file.
+Verification code: 741920.
+Rate increasing from $64.50/mo to $88.75/mo.</code></pre>
+            </div>
+            <div>
+              <div class="small muted">Redacted snippet (sent to extractor)</div>
+              <pre class="code-block"><code>Policy # ****1822. Card [REDACTED_CARD_****4242] on file.
+Verification code: [REDACTED_CODE].
+Rate increasing from $64.50/mo to $88.75/mo.</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span id="footer-meta"></span>
+      <span>mail-radar · Read-only Gmail radar · Open source (MIT)</span>
+    </footer>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="modal-title">Redacted Email Preview</h3>
+          <div id="modal-subtitle" class="muted small"></div>
+        </div>
+        <button id="modal-close" class="btn btn-ghost btn-sm" type="button" aria-label="Close modal">Close</button>
+      </div>
+      <div id="modal-auth" class="auth-row"></div>
+      <pre id="modal-body" class="code-block modal-pre"></pre>
+      <div class="modal-foot">
+        <span class="muted small">Sensitive fields are scrubbed before LLM extraction.</span>
+        <a id="modal-gmail-link" class="btn btn-sm btn-primary hidden" target="_blank" rel="noopener noreferrer">Open in Gmail</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

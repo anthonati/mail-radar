@@ -8,8 +8,171 @@ from pathlib import Path
 from typing import Any
 
 from mail_radar.analyzers import UnsubscribeCandidate
-from mail_radar.config import Config, ensure_private_dir
+from mail_radar.config import Config, ensure_private_dir, sanitize_http_url
 from mail_radar.db import Database
+from mail_radar.redact import redact_sensitive_text
+
+
+def build_dashboard_data(
+    db: Database,
+    cfg: Config,
+    unsub_candidates: list[UnsubscribeCandidate],
+    *,
+    mode: str = "local",
+    generated_at: str | None = None,
+) -> dict[str, Any]:
+    """Serialize full radar state for both local `mail-radar serve` and static demo."""
+    now_str = generated_at or datetime.now().strftime("%Y-%m-%d %H:%M")
+    today_iso = date.today().isoformat()
+
+    emails_by_id = {
+        r["id"]: dict(r)
+        for r in db.conn.execute(
+            "SELECT id, date_iso, from_name, from_email, from_domain, subject, body_text, "
+            "prefilter_bucket, auth_spf, auth_dkim, auth_dmarc, gmail_url FROM emails"
+        ).fetchall()
+    }
+
+    def email_preview(email_id: str) -> dict[str, Any] | None:
+        e = emails_by_id.get(email_id)
+        if not e:
+            return None
+        return {
+            "id": e["id"],
+            "date": e["date_iso"][:10],
+            "from_name": e["from_name"],
+            "from_email": e["from_email"],
+            "subject": e["subject"],
+            "body_redacted": redact_sensitive_text(e["body_text"], max_chars=900),
+            "auth": {
+                "spf": e["auth_spf"] or "none",
+                "dkim": e["auth_dkim"] or "none",
+                "dmarc": e["auth_dmarc"] or "none",
+            },
+            "gmail_url": sanitize_http_url(e["gmail_url"]),
+        }
+
+    raw_actions = [
+        dict(r) for r in db.list_action_items(("open", "snoozed", "done", "dismissed"))
+    ]
+    action_items = []
+    for it in raw_actions:
+        it_out = {
+            "id": it["id"],
+            "title": it["title"],
+            "vendor": it["vendor"],
+            "category": it["category"],
+            "due_date": it["due_date"],
+            "due_relative": _days_until(it["due_date"]),
+            "urgency": it["urgency"],
+            "action_summary": it["action_summary"],
+            "status": it["status"],
+            "snoozed_until": it["snoozed_until"],
+            "source_gmail_url": sanitize_http_url(it["source_gmail_url"]),
+            "email_preview": email_preview(it["source_email_id"]),
+        }
+        action_items.append(it_out)
+
+    raw_alerts = [
+        dict(r) for r in db.list_price_alerts(("open", "acknowledged", "dismissed"))
+    ]
+    price_alerts = []
+    for al in raw_alerts:
+        price_alerts.append(
+            {
+                "id": al["id"],
+                "vendor": al["vendor"],
+                "plan_name": al["plan_name"],
+                "alert_type": al["alert_type"],
+                "old_amount_cents": al["old_amount_cents"],
+                "new_amount_cents": al["new_amount_cents"],
+                "currency": al["currency"] or "USD",
+                "pct_change": al["pct_change"],
+                "effective_date": al["effective_date"],
+                "summary": al["summary"],
+                "status": al["status"],
+                "source_gmail_url": sanitize_http_url(al["source_gmail_url"]),
+                "email_preview": email_preview(al["source_email_id"]),
+            }
+        )
+
+    charges = [dict(r) for r in db.list_charges()]
+    subscriptions = _summarize_subscriptions(charges)
+    # Attach charge history points per vendor for visual comparison
+    history_by_vendor: dict[str, list[dict[str, Any]]] = {}
+    for ch in charges:
+        history_by_vendor.setdefault(ch["vendor_key"], []).append(
+            {"date": ch["charge_date"], "amount_cents": ch["amount_cents"]}
+        )
+    for s in subscriptions:
+        vkey = next((c["vendor_key"] for c in charges if c["vendor"] == s["vendor"]), "")
+        s["history"] = history_by_vendor.get(vkey, [])
+        s["gmail_url"] = sanitize_http_url(s.get("gmail_url"))
+
+    unsub_list = []
+    for c in unsub_candidates:
+        unsub_list.append(
+            {
+                "sender_email": c.sender_email,
+                "sender_domain": c.sender_domain,
+                "sender_name": c.sender_name,
+                "total_count": c.total_count,
+                "unread_count": c.unread_count,
+                "unread_ratio": c.unread_ratio,
+                "action": c.action,
+                "one_click": c.one_click,
+                "unsubscribe_target": sanitize_http_url(c.unsubscribe_target)
+                if c.action == "safe_unsubscribe"
+                else "",
+                "auth_trusted": c.auth_trusted,
+                "in_spam": c.in_spam,
+                "sample_subject": c.sample_subject,
+                "sample_gmail_url": sanitize_http_url(c.sample_gmail_url),
+                "score": c.score,
+            }
+        )
+
+    allowlist = [dict(r) for r in db.list_allowlist()]
+    bucket_counts: dict[str, int] = {"candidate": 0, "promo": 0, "skip": 0}
+    for e in emails_by_id.values():
+        b = e.get("prefilter_bucket") or "skip"
+        bucket_counts[b] = bucket_counts.get(b, 0) + 1
+
+    open_actions = [
+        a
+        for a in action_items
+        if a["status"] == "open"
+        or (a["status"] == "snoozed" and a["snoozed_until"] and a["snoozed_until"] <= today_iso)
+    ]
+    open_alerts = [a for a in price_alerts if a["status"] == "open"]
+
+    monthly_hike_delta_cents = 0
+    for al in open_alerts:
+        if al["old_amount_cents"] and al["new_amount_cents"] and al["new_amount_cents"] > al["old_amount_cents"]:
+            monthly_hike_delta_cents += al["new_amount_cents"] - al["old_amount_cents"]
+
+    return {
+        "mode": mode,
+        "generated_at": now_str,
+        "today": today_iso,
+        "llm_backend": cfg.llm_backend,
+        "backfill_months": cfg.backfill_months,
+        "receipt_backfill_months": cfg.receipt_backfill_months,
+        "kpis": {
+            "open_actions": len(open_actions),
+            "open_price_alerts": len(open_alerts),
+            "tracked_vendors": len(subscriptions),
+            "cleanup_candidates": len(unsub_list),
+            "indexed_emails": len(emails_by_id),
+            "prefilter_skipped": bucket_counts.get("promo", 0) + bucket_counts.get("skip", 0),
+            "monthly_hike_delta_cents": monthly_hike_delta_cents,
+        },
+        "action_items": action_items,
+        "price_alerts": price_alerts,
+        "subscriptions": subscriptions,
+        "unsubscribe_candidates": unsub_list,
+        "allowlist": allowlist,
+    }
 
 
 def _fmt_money(cents: int | None, currency: str = "USD") -> str:
@@ -93,7 +256,8 @@ def render_html_report(
         badge_cls = "badge-red" if urg == "high" else ("badge-amber" if urg == "medium" else "badge-gray")
         due_text = it["due_date"] or "Unspecified"
         due_rel = _days_until(it["due_date"])
-        link = f'<a href="{esc(it["source_gmail_url"])}" target="_blank" rel="noopener">Open in Gmail</a>' if it["source_gmail_url"] else ""
+        safe_gmail = sanitize_http_url(it["source_gmail_url"])
+        link = f'<a href="{esc(safe_gmail)}" target="_blank" rel="noopener noreferrer">Open in Gmail</a>' if safe_gmail else ""
         action_rows_html.append(
             f"""
             <tr>
@@ -118,7 +282,8 @@ def render_html_report(
             else f'<strong>{_fmt_money(al["new_amount_cents"], al["currency"])}</strong>'
         )
         pct_str = f' <span class="pct">+{al["pct_change"]:.1f}%</span>' if al["pct_change"] and al["pct_change"] > 0 else ""
-        link = f'<a href="{esc(al["source_gmail_url"])}" target="_blank" rel="noopener">Open in Gmail</a>' if al["source_gmail_url"] else ""
+        safe_gmail = sanitize_http_url(al["source_gmail_url"])
+        link = f'<a href="{esc(safe_gmail)}" target="_blank" rel="noopener noreferrer">Open in Gmail</a>' if safe_gmail else ""
         alert_rows_html.append(
             f"""
             <tr>
@@ -156,9 +321,10 @@ def render_html_report(
     for c in unsub_candidates:
         if c.action == "safe_unsubscribe":
             badge = '<span class="badge badge-green">Safe Unsubscribe' + (" · 1-Click" if c.one_click else "") + "</span>"
+            safe_unsub = sanitize_http_url(c.unsubscribe_target)
             action_cell = (
-                f'<a href="{esc(c.unsubscribe_target)}" target="_blank" rel="noopener">Unsubscribe link</a>'
-                if c.unsubscribe_target.startswith("http")
+                f'<a href="{esc(safe_unsub)}" target="_blank" rel="noopener noreferrer">Unsubscribe link</a>'
+                if safe_unsub
                 else f"<code>{esc(c.unsubscribe_target or 'Header present')}</code>"
             )
         elif c.action == "block_or_spam":
@@ -168,7 +334,8 @@ def render_html_report(
             badge = '<span class="badge badge-amber">Filter / Archive</span>'
             action_cell = "Create skip-inbox filter in Gmail"
 
-        gmail_link = f'<a href="{esc(c.sample_gmail_url)}" target="_blank" rel="noopener">Latest</a>' if c.sample_gmail_url else ""
+        safe_sample = sanitize_http_url(c.sample_gmail_url)
+        gmail_link = f'<a href="{esc(safe_sample)}" target="_blank" rel="noopener noreferrer">Latest</a>' if safe_sample else ""
         pct_unread = int(round(c.unread_ratio * 100))
         unsub_rows_html.append(
             f"""

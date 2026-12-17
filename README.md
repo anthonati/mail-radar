@@ -1,87 +1,85 @@
 # mail-radar
 
-Local, read-only Gmail radar and inbox maintainer built in pure Python (zero third-party runtime dependencies, no paid LLM API keys).
+Local-first, read-only Gmail radar and inbox maintainer written in **pure Python 3.11+ standard library** (zero third-party runtime dependencies).
 
-## What it catches
+Tracks the three things that quietly cost you money or time in your inbox:
+1. **Action Needed Soon** — DMV registration renewals, expiring passports/licenses/domains, bills due, and required account actions (deduplicated across repeat reminder emails).
+2. **Price Hikes & Upcoming Renewals** — catches both **forward-looking rate-increase notices** (e.g., pet health insurance renewal hikes) and **silent price increases** detected by comparing recurring receipts in local SQLite over time.
+3. **Spam & Unsubscribe Candidates** — ranks noisy unread senders and separates SPF/DKIM-verified bulk mail (**Safe Unsubscribe**, noting RFC 8058 1-click support) from unverified/spam senders (**Block / Mark Spam — do NOT click unsubscribe**).
 
-1. **Action Needed Soon** — DMV registration renewals, expiring licenses/passports/domains/cards, bills due, and required account actions. Repeated reminders are deduplicated into a single tracked item (`open` / `snoozed` / `done`).
-2. **Price Hikes & Upcoming Renewals** — Dual detection:
-   - **Forward-looking notices:** spots *"new rate"*, *"price increase"*, *"renewal notice"*, and policy changes (e.g., pet health insurance renewals) before you get billed.
-   - **Historical charge comparison:** logs recurring receipts into SQLite and flags silent price increases when a recurring vendor bills more than prior periods.
-3. **Spam & Unsubscribe Candidates** — Ranks high-volume unread senders and splits them safely:
-   - **Safe Unsubscribe:** SPF/DKIM-verified senders with `List-Unsubscribe` (highlighting RFC 8058 one-click headers).
-   - **Block / Mark Spam:** unauthenticated or spam-labeled senders — explicitly warns **not** to click unsubscribe links.
-   - **Filter / Archive:** verified recurring mail without unsubscribe headers.
+## Try the Interactive Demo (No Gmail Setup)
 
-## Architecture & Privacy
-
-- **Read-only Gmail scope (`gmail.readonly`):** Phase 1 never modifies, deletes, or clicks links in your inbox.
-- **Local storage (`~/.mail-radar`, mode `0700`):** OAuth token (`0600`), SQLite DB, and HTML reports stay on your Mac and are gitignored.
-- **No paid API key:** Uses your existing subscription CLI (`claude -p` by default, with `agy` and `codex` as swappable backends).
-  - Runs `claude -p --model haiku --tools "" --no-session-persistence --output-format json --json-schema ...` inside an empty temp directory so untrusted email text can never trigger tools or pollute session logs.
-  - Deterministic pre-filter skips obvious promos/chatter before any LLM call.
-  - PII redaction strips SSNs, card numbers, OTP codes, URL tokens, and full account numbers (keeping last 4 digits) before sending snippets.
-- **Backfill:** Defaults to **4 months** of general mail plus a targeted **14-month receipt/renewal** query so annual renewals (like insurance) have last year's price baseline.
-
-## Try the Synthetic Demo First (No Gmail Setup Required)
+You can run the full pipeline and interactive web UI on synthetic data locally:
 
 ```bash
-cd /Users/ahiseley/workspace/mail-radar
-python3 -m mail_radar demo --open
+git clone https://github.com/anthonati/mail-radar.git
+cd mail-radar
+
+python3 -m mail_radar demo
+python3 -m mail_radar --data-dir ~/.mail-radar/demo serve --open
 ```
 
-To test the demo with your Claude CLI backend instead of the offline heuristic extractor:
+The static portfolio demo in [`demo-site/`](demo-site/) uses the exact same UI and is ready to deploy on Vercel with strict security headers (`demo-site/vercel.json`).
+
+## Architecture & Security
+
+See [SECURITY.md](SECURITY.md) for the full threat model. Key highlights:
+- **Read-only Gmail OAuth2 PKCE (`gmail.readonly`)** — never modifies or deletes mail.
+- **Local SQLite & `0600` credentials** in `~/.mail-radar` (`0700`), completely outside the repo.
+- **Zero-cost pre-filter** skips obvious promos and personal threads before any LLM call (while keeping renewal/billing mail even when `List-Unsubscribe` is present).
+- **PII redaction** scrubs SSNs, card numbers, OTP codes, JWTs, URL tokens, and full account numbers before sending candidate snippets.
+- **Prompt-injection isolation** — CLI extractors run with tools disabled (`--tools ""`), no session persistence, strict JSON schema, and an empty temp working directory.
+- **Hardened local web UI (`mail-radar serve`)** — binds strictly to `127.0.0.1`, validates `Host` headers, enforces per-session `X-CSRF-Token` on all writes, and serves a zero-`unsafe-inline` Content-Security-Policy.
+
+## Supported LLM Backends (Bring Your Own)
+
+Pick whatever you already have via `python3 -m mail_radar init`:
+
+| Backend | Type | Notes |
+| --- | --- | --- |
+| `claude` *(default)* | Subscription CLI | Runs `claude -p --model haiku --tools "" --no-session-persistence` |
+| `ollama` | **100% Local / Offline** | Calls local `http://127.0.0.1:11434/api/chat` (e.g. `qwen2.5:7b`) |
+| `gemini-api` | BYO API key | Uses `GEMINI_API_KEY` via `x-goog-api-key` header |
+| `openai-api` | BYO API key | Uses `OPENAI_API_KEY` + optional `OPENAI_BASE_URL` (OpenAI, OpenRouter, LM Studio) |
+| `agy` / `codex` | Subscription CLIs | Sandboxed / read-only ephemeral structured JSON mode |
+| `heuristic` | Offline zero-LLM | Deterministic regex extractor for demos and tests |
+
+## Connect Your Gmail (One-Time Setup)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a personal project and enable the **Gmail API**.
+2. Configure **OAuth consent screen** (*External*, add your own Gmail under **Test users**, add scope `https://www.googleapis.com/auth/gmail.readonly`).
+3. Create **OAuth client ID -> Desktop app** and download `client_secret_*.json`.
+4. Run setup, authorize, and run your first sync (defaults to **4 months** general mail + **14 months** targeted receipts/renewals):
 
 ```bash
-python3 -m mail_radar demo --backend claude --open
-```
-
-## Real Gmail Setup (One-Time, ~3 Minutes)
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create a personal project (e.g., `mail-radar-local`).
-2. Enable the **Gmail API** (*APIs & Services -> Library -> Gmail API*).
-3. Configure **OAuth consent screen** (*External*, add your own Gmail address under **Test users**, add scope `https://www.googleapis.com/auth/gmail.readonly`).
-4. Create credentials (*Credentials -> Create Credentials -> OAuth client ID -> Desktop app*) and download the JSON file.
-5. Authorize read-only access:
-
-```bash
+python3 -m mail_radar init
 python3 -m mail_radar auth --client-secret ~/Downloads/client_secret_*.json
+python3 -m mail_radar run
+python3 -m mail_radar serve --open
 ```
 
-6. Run your first backfill + analysis + report (dry-run Telegram preview first):
+## Optional Weekly Schedule & Telegram Digest
+
+Preview or send a compact weekly Telegram digest (set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in your environment or `~/.mail-radar/config.json`):
 
 ```bash
-python3 -m mail_radar run --open
-python3 -m mail_radar digest          # preview Telegram message
-python3 -m mail_radar digest --send   # send to Telegram (uses ~/.agentkit/config or env vars)
+python3 -m mail_radar digest          # dry-run preview
+python3 -m mail_radar digest --send   # send via Telegram
 ```
 
-## Weekly Schedule (macOS `launchd`)
-
-Inspect or install the weekly Sunday 09:00 job:
+Install the weekly macOS `launchd` schedule (defaults to Sundays at 9:00 AM):
 
 ```bash
 python3 -m mail_radar schedule show
 python3 -m mail_radar schedule install
-# Customize day/hour:
-python3 -m mail_radar schedule install --weekday 0 --hour 9
-# Remove:
 python3 -m mail_radar schedule uninstall
 ```
 
-## Managing Items & Allowlist
+## Deploying the Static Demo to Vercel
 
-```bash
-python3 -m mail_radar status
-python3 -m mail_radar items list
-python3 -m mail_radar items done 1
-python3 -m mail_radar items snooze 2 --days 7
-python3 -m mail_radar alerts list
-python3 -m mail_radar alerts ack 1
-python3 -m mail_radar allowlist add important-newsletter.com --reason "Want to keep"
-```
+Deploy the [`demo-site/`](demo-site/) directory as a static Vercel project (no build step needed, or rebuild fresh synthetic data anytime with `python3 -m mail_radar build-demo --out demo-site`).
 
-## Running Tests
+## Development & Tests
 
 ```bash
 python3 -m unittest discover -s tests -v

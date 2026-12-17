@@ -1,10 +1,10 @@
-"""Configuration and secure local storage paths for mail-radar."""
+"""Configuration, URL sanitization, and secure local storage paths for mail-radar."""
 
 from __future__ import annotations
 
 import json
 import os
-import shlex
+import urllib.parse
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -20,10 +20,12 @@ class Config:
     receipt_backfill_months: int = 14
     max_backfill_messages: int = 1500
     max_receipt_messages: int = 400
-    llm_backend: str = "claude"  # claude | agy | codex | heuristic | mock
+    llm_backend: str = "claude"  # claude | agy | codex | ollama | gemini-api | openai-api | heuristic
     llm_model: str = "haiku"
     llm_batch_size: int = 10
     llm_timeout_seconds: int = 90
+    ollama_host: str = "http://127.0.0.1:11434"
+    openai_base_url: str = "https://api.openai.com/v1"
     min_unsub_messages: int = 3
     min_unsub_unread_ratio: float = 0.65
     price_hike_min_pct: float = 3.0
@@ -59,6 +61,22 @@ class Config:
     @property
     def reports_dir(self) -> Path:
         return self.home_path / "reports"
+
+
+def sanitize_http_url(url: str | None) -> str:
+    """Allow only safe http(s) URLs with a valid host; reject javascript:, data:, file:, etc."""
+    if not url or not isinstance(url, str):
+        return ""
+    cleaned = url.strip()
+    if any(ch in cleaned for ch in ("\r", "\n", "\t", "\x00")):
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return ""
+    return cleaned
 
 
 def ensure_private_dir(path: Path) -> Path:
@@ -114,29 +132,8 @@ def save_config(cfg: Config) -> Path:
     return cfg.config_path
 
 
-def _parse_kv_file(path: Path) -> dict[str, str]:
-    out: dict[str, str] = {}
-    if not path.exists():
-        return out
-    try:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            v = v.strip()
-            try:
-                v = shlex.split(v)[0] if v else ""
-            except ValueError:
-                pass
-            out[k.strip()] = v
-    except OSError:
-        pass
-    return out
-
-
 def resolve_telegram_credentials(cfg: Config) -> tuple[str, str]:
-    """Return (bot_token, chat_id) from env, config.json, or ~/.agentkit/config."""
+    """Return (bot_token, chat_id) from environment variables or config.json."""
     token = (
         os.environ.get("MAIL_RADAR_TELEGRAM_BOT_TOKEN")
         or os.environ.get("TELEGRAM_BOT_TOKEN")
@@ -147,10 +144,4 @@ def resolve_telegram_credentials(cfg: Config) -> tuple[str, str]:
         or os.environ.get("TELEGRAM_CHAT_ID")
         or cfg.telegram_chat_id
     )
-    if not (token and chat_id):
-        agentkit_cfg = _parse_kv_file(
-            Path(os.environ.get("AGENTKIT_CONFIG", str(Path.home() / ".agentkit" / "config")))
-        )
-        token = token or agentkit_cfg.get("TELEGRAM_BOT_TOKEN", "")
-        chat_id = chat_id or agentkit_cfg.get("TELEGRAM_CHAT_ID", "")
     return token.strip(), chat_id.strip()

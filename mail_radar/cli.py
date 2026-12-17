@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import urllib.error
+import webbrowser
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -14,10 +15,12 @@ from mail_radar.analyzers import analyze_unanalyzed_emails, compute_unsubscribe_
 from mail_radar.config import Config, ensure_private_dir, load_config, save_config
 from mail_radar.db import Database, utc_now_iso
 from mail_radar.demo import seed_demo_emails
+from mail_radar.demo_site import build_static_demo_site
 from mail_radar.gmail import RECEIPT_BACKFILL_QUERY, GmailAuthError, GmailClient, run_oauth_flow
-from mail_radar.llm import create_extractor
+from mail_radar.llm import SUPPORTED_BACKENDS, create_extractor
 from mail_radar.report import format_cli_summary, write_html_report
 from mail_radar.schedule import install_schedule, plist_path, render_plist_xml, uninstall_schedule
+from mail_radar.server import create_server
 from mail_radar.telegram import format_telegram_digest, send_telegram_digest
 
 
@@ -45,7 +48,6 @@ def sync_gmail(
                 current_hid = new_hid
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
-                # History ID expired: fall back to a 14-day window
                 message_ids = client.list_message_ids(
                     "newer_than:14d -in:sent -in:drafts -in:chats", max_results=400
                 )
@@ -62,7 +64,6 @@ def sync_gmail(
         seen = set(main_ids)
         message_ids = list(main_ids)
 
-        # Targeted older receipt/renewal backfill so annual renewals have last year's baseline
         if receipt_m > backfill_m:
             receipt_days = int(receipt_m) * 30
             extra_ids = client.list_message_ids(
@@ -75,10 +76,7 @@ def sync_gmail(
                     message_ids.append(eid)
         db.set_state("backfill_completed_at", utc_now_iso())
 
-    # Fetch only messages we don't already have (or refresh recent ones)
-    existing_ids = {
-        r["id"] for r in db.conn.execute("SELECT id FROM emails").fetchall()
-    }
+    existing_ids = {r["id"] for r in db.conn.execute("SELECT id FROM emails").fetchall()}
     to_fetch = [mid for mid in message_ids if mid not in existing_ids]
 
     synced = 0
@@ -96,6 +94,60 @@ def sync_gmail(
 def _open_file(path: Path) -> None:
     if sys.platform == "darwin":
         subprocess.run(["open", str(path)], check=False)
+
+
+def _prompt(label: str, default: str) -> str:
+    val = input(f"{label} [{default}]: ").strip()
+    return val or default
+
+
+def _cmd_init(args: argparse.Namespace, cfg: Config) -> int:
+    ensure_private_dir(cfg.home_path)
+    if args.non_interactive:
+        if args.backend:
+            cfg.llm_backend = args.backend
+        if args.model:
+            cfg.llm_model = args.model
+        if args.months:
+            cfg.backfill_months = args.months
+        if args.receipt_months:
+            cfg.receipt_backfill_months = args.receipt_months
+        path = save_config(cfg)
+        print(f"Saved config to {path}")
+        return 0
+
+    print("mail-radar setup wizard (all settings stay local in ~/.mail-radar/config.json)\n")
+    print(f"Available LLM backends: {', '.join(SUPPORTED_BACKENDS)}")
+    backend = _prompt("LLM backend", cfg.llm_backend).lower()
+    if backend not in SUPPORTED_BACKENDS:
+        print(f"Unsupported backend {backend!r}; keeping {cfg.llm_backend}.", file=sys.stderr)
+    else:
+        cfg.llm_backend = backend
+
+    default_models = {
+        "claude": "haiku",
+        "ollama": "qwen2.5:7b",
+        "gemini-api": "gemini-2.5-flash",
+        "openai-api": "gpt-4o-mini",
+        "agy": "",
+        "codex": "",
+        "heuristic": "",
+    }
+    cfg.llm_model = _prompt("Model name", default_models.get(cfg.llm_backend, cfg.llm_model))
+    cfg.backfill_months = int(_prompt("General backfill months", str(cfg.backfill_months)))
+    cfg.receipt_backfill_months = int(
+        _prompt("Targeted receipt/renewal backfill months", str(cfg.receipt_backfill_months))
+    )
+
+    if cfg.llm_backend == "ollama":
+        cfg.ollama_host = _prompt("Ollama host URL", cfg.ollama_host)
+    elif cfg.llm_backend == "openai-api":
+        cfg.openai_base_url = _prompt("OpenAI-compatible base URL", cfg.openai_base_url)
+
+    path = save_config(cfg)
+    print(f"\nSaved config to {path} (permissions 0600).")
+    print("Next step: python3 -m mail_radar auth --client-secret /path/to/client_secret.json")
+    return 0
 
 
 def _cmd_auth(args: argparse.Namespace, cfg: Config) -> int:
@@ -163,6 +215,28 @@ def _cmd_report(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace, cfg: Config) -> int:
+    server = create_server(cfg, host="127.0.0.1", port=args.port)
+    url = f"http://127.0.0.1:{server.server_port}/"
+    print(f"Serving mail-radar UI on {url} (localhost-only, CSRF-protected). Press Ctrl-C to stop.")
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        server.server_close()
+    return 0
+
+
+def _cmd_build_demo(args: argparse.Namespace, cfg: Config) -> int:
+    out_dir = Path(args.out).expanduser()
+    index_path = build_static_demo_site(out_dir, backend=args.backend, model=args.model or "")
+    print(f"Built static interactive demo site at {out_dir} (entry: {index_path})")
+    return 0
+
+
 def _cmd_digest(args: argparse.Namespace, cfg: Config) -> int:
     with Database(cfg.db_path) as db:
         unsub = compute_unsubscribe_candidates(db, cfg)
@@ -223,7 +297,10 @@ def _cmd_run(args: argparse.Namespace, cfg: Config) -> int:
                 emails_synced=synced,
                 emails_analyzed=analyzed,
                 status=status,
-                summary=f"candidates={summary.candidates_sent_to_llm}, alerts={summary.price_alerts_upserted + summary.historical_hikes_found}",
+                summary=(
+                    f"candidates={summary.candidates_sent_to_llm}, "
+                    f"alerts={summary.price_alerts_upserted + summary.historical_hikes_found}"
+                ),
             )
             return 0
         except Exception as exc:
@@ -382,6 +459,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--data-dir", help="Override data directory (default: ~/.mail-radar)")
     sub = p.add_subparsers(dest="command", required=True)
 
+    p_init = sub.add_parser("init", help="Interactive local setup wizard")
+    p_init.add_argument("--non-interactive", action="store_true", help="Write config from flags without prompting")
+    p_init.add_argument("--backend", choices=list(SUPPORTED_BACKENDS))
+    p_init.add_argument("--model")
+    p_init.add_argument("--months", type=int)
+    p_init.add_argument("--receipt-months", type=int)
+
     p_auth = sub.add_parser("auth", help="Authorize read-only Gmail access via OAuth2 PKCE")
     p_auth.add_argument("--client-secret", help="Path to Google Desktop OAuth client_secret.json")
     p_auth.add_argument("--no-browser", action="store_true", help="Print auth URL without opening browser")
@@ -391,15 +475,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync.add_argument("--receipt-months", type=int, help="Targeted receipt/renewal backfill months (default: 14)")
     p_sync.add_argument("--full", action="store_true", help="Ignore last historyId and run full backfill query")
 
-    p_an = sub.add_parser("analyze", help="Analyze unanalyzed emails using subscription CLI backend")
-    p_an.add_argument("--backend", choices=["claude", "agy", "codex", "heuristic"], help="Extractor backend")
-    p_an.add_argument("--model", help="Model name for CLI backend (default: haiku)")
+    p_an = sub.add_parser("analyze", help="Analyze unanalyzed emails using configured LLM backend")
+    p_an.add_argument("--backend", choices=list(SUPPORTED_BACKENDS), help="Extractor backend")
+    p_an.add_argument("--model", help="Model name for backend")
     p_an.add_argument("--limit", type=int, default=500, help="Max emails to analyze")
     p_an.add_argument("--reanalyze", action="store_true", help="Re-run analysis across all indexed emails")
 
     p_rep = sub.add_parser("report", help="Generate local HTML report and print CLI summary")
     p_rep.add_argument("--open", action="store_true", help="Open HTML report in default browser")
     p_rep.add_argument("--out", help="Write HTML report to a custom file path")
+
+    p_srv = sub.add_parser("serve", help="Run hardened localhost-only interactive web UI")
+    p_srv.add_argument("--port", type=int, default=8765, help="Localhost port (default: 8765)")
+    p_srv.add_argument("--open", action="store_true", help="Open UI in default browser")
+
+    p_bd = sub.add_parser("build-demo", help="Build static Vercel-ready interactive demo site")
+    p_bd.add_argument("--out", default="demo-site", help="Output directory (default: demo-site)")
+    p_bd.add_argument("--backend", choices=list(SUPPORTED_BACKENDS), default="heuristic")
+    p_bd.add_argument("--model", help="Optional model override")
 
     p_dig = sub.add_parser("digest", help="Preview or send Telegram weekly digest")
     p_dig.add_argument("--send", action="store_true", help="Actually send via Telegram (default: dry-run preview)")
@@ -409,8 +502,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--months", type=int, help="General backfill months")
     p_run.add_argument("--receipt-months", type=int, help="Targeted receipt/renewal backfill months")
     p_run.add_argument("--full", action="store_true", help="Force full backfill sync")
-    p_run.add_argument("--backend", choices=["claude", "agy", "codex", "heuristic"], help="Extractor backend")
-    p_run.add_argument("--model", help="Model name for CLI backend")
+    p_run.add_argument("--backend", choices=list(SUPPORTED_BACKENDS), help="Extractor backend")
+    p_run.add_argument("--model", help="Model name for backend")
     p_run.add_argument("--limit", type=int, default=500, help="Max emails to analyze")
     p_run.add_argument("--send-telegram", action="store_true", help="Send weekly digest via Telegram")
     p_run.add_argument("--open", action="store_true", help="Open generated HTML report")
@@ -452,7 +545,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sch.add_argument("--no-telegram", action="store_true", help="Run report only without Telegram push")
 
     p_demo = sub.add_parser("demo", help="Run full pipeline on synthetic demo emails (no Gmail OAuth needed)")
-    p_demo.add_argument("--backend", choices=["heuristic", "claude", "agy", "codex"], default="heuristic")
+    p_demo.add_argument("--backend", choices=list(SUPPORTED_BACKENDS), default="heuristic")
     p_demo.add_argument("--model", help="Optional model override")
     p_demo.add_argument("--out-dir", help="Directory for synthetic demo DB and HTML report")
     p_demo.add_argument("--open", action="store_true", help="Open generated demo HTML report")
@@ -467,10 +560,13 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.data_dir)
 
     dispatch = {
+        "init": _cmd_init,
         "auth": _cmd_auth,
         "sync": _cmd_sync,
         "analyze": _cmd_analyze,
         "report": _cmd_report,
+        "serve": _cmd_serve,
+        "build-demo": _cmd_build_demo,
         "digest": _cmd_digest,
         "run": _cmd_run,
         "items": _cmd_items,

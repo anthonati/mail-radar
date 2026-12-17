@@ -1,0 +1,421 @@
+{
+  "mode": "demo",
+  "generated_at": "2026-12-16 19:23",
+  "today": "2026-12-16",
+  "llm_backend": "claude",
+  "backfill_months": 4,
+  "receipt_backfill_months": 14,
+  "kpis": {
+    "open_actions": 4,
+    "open_price_alerts": 4,
+    "tracked_vendors": 5,
+    "cleanup_candidates": 4,
+    "indexed_emails": 33,
+    "prefilter_skipped": 21,
+    "monthly_hike_delta_cents": 3825
+  },
+  "action_items": [
+    {
+      "id": 1,
+      "title": "Renew vehicle registration and submit smog certification",
+      "vendor": "California DMV",
+      "category": "government",
+      "due_date": "2026-12-28",
+      "due_relative": "In 12d",
+      "urgency": "high",
+      "action_summary": "Vehicle registration expires 2026-12-28. Complete online renewal and submit smog certification before that date to avoid late fees.",
+      "status": "open",
+      "snoozed_until": null,
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_dmv_1",
+      "email_preview": {
+        "id": "demo_dmv_1",
+        "date": "2026-12-03",
+        "from_name": "California DMV",
+        "from_email": "notices@dmv.ca.gov",
+        "subject": "Vehicle Registration Renewal Notice \u2014 Action Required by 2026-12-28",
+        "body_redacted": "Your vehicle registration expires on 2026-12-28. Complete your renewal online and submit smog certification before 2026-12-28 to avoid late fees. Account # ****2615. Verification code: [REDACTED_CODE].",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_dmv_1"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Update payment or disable auto-renew for example.dev",
+      "vendor": "CloudRegistrar",
+      "category": "account",
+      "due_date": "2027-01-04",
+      "due_relative": "In 19d",
+      "urgency": "medium",
+      "action_summary": "Domain example.dev auto-renews on 2027-01-04 at $14.00/yr. Update payment method or disable auto-renew before 2027-01-04 if not wanted.",
+      "status": "open",
+      "snoozed_until": null,
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_domain_1",
+      "email_preview": {
+        "id": "demo_domain_1",
+        "date": "2026-12-10",
+        "from_name": "CloudRegistrar",
+        "from_email": "renewals@cloudregistrar.example",
+        "subject": "Upcoming Annual Domain Renewal on 2027-01-04",
+        "body_redacted": "Your annual domain renewal for example.dev ($14.00/yr) will auto-renew on 2027-01-04. Update payment or disable auto-renew before 2027-01-04.",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_domain_1"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Review Trupanion rate increase before auto-renewal",
+      "vendor": "Trupanion",
+      "category": "insurance",
+      "due_date": "2027-01-09",
+      "due_relative": "In 24d",
+      "urgency": "medium",
+      "action_summary": "Policy auto-renews 2027-01-09. Monthly rate rises from $64.50 to $88.75 effective that date. Review whether to keep the policy at the new rate.",
+      "status": "open",
+      "snoozed_until": null,
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_pet_1",
+      "email_preview": {
+        "id": "demo_pet_1",
+        "date": "2026-12-12",
+        "from_name": "Trupanion Pet Insurance",
+        "from_email": "policy@trupanion.example",
+        "subject": "Important: Your Annual Pet Health Insurance Renewal & New Rate",
+        "body_redacted": "Your pet health insurance policy will auto-renew on 2027-01-09. Due to veterinary care inflation, your monthly rate is increasing from $64.50/mo to $88.75/mo effective 2027-01-09. Policy # ****1822. Card [REDACTED_CARD_****4242] on file.",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_pet_1"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Renew U.S. passport",
+      "vendor": "U.S. Passport Services",
+      "category": "government",
+      "due_date": "2027-01-26",
+      "due_relative": "In 41d",
+      "urgency": "high",
+      "action_summary": "U.S. passport expires 2027-01-26. Submit renewal before that date; many destinations require 6 months validity beyond travel.",
+      "status": "open",
+      "snoozed_until": null,
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_passport_1",
+      "email_preview": {
+        "id": "demo_passport_1",
+        "date": "2026-12-08",
+        "from_name": "U.S. Passport Services",
+        "from_email": "alerts@travel.state.example",
+        "subject": "Passport Expiration Notice \u2014 Renew Before 2027-01-26",
+        "body_redacted": "Your U.S. passport expires within 6 months (2027-01-26). Many international destinations require 6 months validity beyond travel dates. Submit renewal before 2027-01-26.",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_passport_1"
+      }
+    }
+  ],
+  "price_alerts": [
+    {
+      "id": 1,
+      "vendor": "Trupanion",
+      "plan_name": "Pet Health Insurance (annual policy)",
+      "alert_type": "price_hike_notice",
+      "old_amount_cents": 6450,
+      "new_amount_cents": 8875,
+      "currency": "USD",
+      "pct_change": 37.6,
+      "effective_date": "2027-01-09",
+      "summary": "Monthly pet insurance rate increases from $64.50 to $88.75 at auto-renewal on 2027-01-09, citing veterinary care inflation.",
+      "status": "open",
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_pet_1",
+      "email_preview": {
+        "id": "demo_pet_1",
+        "date": "2026-12-12",
+        "from_name": "Trupanion Pet Insurance",
+        "from_email": "policy@trupanion.example",
+        "subject": "Important: Your Annual Pet Health Insurance Renewal & New Rate",
+        "body_redacted": "Your pet health insurance policy will auto-renew on 2027-01-09. Due to veterinary care inflation, your monthly rate is increasing from $64.50/mo to $88.75/mo effective 2027-01-09. Policy # ****1822. Card [REDACTED_CARD_****4242] on file.",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_pet_1"
+      }
+    },
+    {
+      "id": 2,
+      "vendor": "Peak Fitness Club",
+      "plan_name": "All-Access Monthly Plan",
+      "alert_type": "historical_price_hike",
+      "old_amount_cents": 4900,
+      "new_amount_cents": 5900,
+      "currency": "USD",
+      "pct_change": 20.4,
+      "effective_date": "2026-12-11",
+      "summary": "Peak Fitness Club (monthly) increased from $49.00 (2026-09-16) to $59.00 (2026-12-11) (+20.4%).",
+      "status": "open",
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_gym_2",
+      "email_preview": {
+        "id": "demo_gym_2",
+        "date": "2026-12-11",
+        "from_name": "Peak Fitness Club",
+        "from_email": "billing@peakfitness.example",
+        "subject": "Peak Fitness Monthly Billing Statement",
+        "body_redacted": "Monthly membership charge received: $59.00 for All-Access Monthly Plan.",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_gym_2"
+      }
+    },
+    {
+      "id": 3,
+      "vendor": "StreamFlix",
+      "plan_name": "Monthly subscription",
+      "alert_type": "historical_price_hike",
+      "old_amount_cents": 1599,
+      "new_amount_cents": 1999,
+      "currency": "USD",
+      "pct_change": 25.0,
+      "effective_date": "2026-12-13",
+      "summary": "StreamFlix (monthly) increased from $15.99 (2026-10-13) to $19.99 (2026-12-13) (+25.0%).",
+      "status": "open",
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_stream_3",
+      "email_preview": {
+        "id": "demo_stream_3",
+        "date": "2026-12-13",
+        "from_name": "StreamFlix Billing",
+        "from_email": "billing@streamflix.example",
+        "subject": "Your StreamFlix Monthly Receipt",
+        "body_redacted": "Thanks for your payment. Monthly subscription charge: $19.99 paid on card ending 4242.",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_stream_3"
+      }
+    },
+    {
+      "id": 4,
+      "vendor": "CloudRegistrar",
+      "plan_name": "example.dev annual domain renewal",
+      "alert_type": "upcoming_renewal",
+      "old_amount_cents": null,
+      "new_amount_cents": 1400,
+      "currency": "USD",
+      "pct_change": null,
+      "effective_date": "2027-01-04",
+      "summary": "CloudRegistrar renews on 2027-01-04 at $14.00.",
+      "status": "open",
+      "source_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_domain_1",
+      "email_preview": {
+        "id": "demo_domain_1",
+        "date": "2026-12-10",
+        "from_name": "CloudRegistrar",
+        "from_email": "renewals@cloudregistrar.example",
+        "subject": "Upcoming Annual Domain Renewal on 2027-01-04",
+        "body_redacted": "Your annual domain renewal for example.dev ($14.00/yr) will auto-renew on 2027-01-04. Update payment or disable auto-renew before 2027-01-04.",
+        "auth": {
+          "spf": "pass",
+          "dkim": "pass",
+          "dmarc": "pass"
+        },
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_domain_1"
+      }
+    }
+  ],
+  "subscriptions": [
+    {
+      "vendor": "Trupanion",
+      "plan_name": "Pet Health Insurance (annual policy)",
+      "cadence": "monthly",
+      "latest_cents": 8875,
+      "prev_cents": 6450,
+      "pct_change": 37.6,
+      "currency": "USD",
+      "last_date": "2027-01-09",
+      "renewal_date": "2027-01-09",
+      "count": 1,
+      "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_pet_1",
+      "history": [
+        {
+          "date": "2027-01-09",
+          "amount_cents": 8875
+        }
+      ]
+    },
+    {
+      "vendor": "Peak Fitness Club",
+      "plan_name": "All-Access Monthly Plan",
+      "cadence": "monthly",
+      "latest_cents": 5900,
+      "prev_cents": 4900,
+      "pct_change": 20.4,
+      "currency": "USD",
+      "last_date": "2026-12-11",
+      "renewal_date": null,
+      "count": 2,
+      "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_gym_2",
+      "history": [
+        {
+          "date": "2026-09-16",
+          "amount_cents": 4900
+        },
+        {
+          "date": "2026-12-11",
+          "amount_cents": 5900
+        }
+      ]
+    },
+    {
+      "vendor": "StreamFlix",
+      "plan_name": "Monthly subscription",
+      "cadence": "monthly",
+      "latest_cents": 1999,
+      "prev_cents": 1599,
+      "pct_change": 25.0,
+      "currency": "USD",
+      "last_date": "2026-12-13",
+      "renewal_date": null,
+      "count": 3,
+      "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_stream_3",
+      "history": [
+        {
+          "date": "2026-09-13",
+          "amount_cents": 1599
+        },
+        {
+          "date": "2026-10-13",
+          "amount_cents": 1599
+        },
+        {
+          "date": "2026-12-13",
+          "amount_cents": 1999
+        }
+      ]
+    },
+    {
+      "vendor": "CloudRegistrar",
+      "plan_name": "example.dev annual domain renewal",
+      "cadence": "annual",
+      "latest_cents": 1400,
+      "prev_cents": null,
+      "pct_change": null,
+      "currency": "USD",
+      "last_date": "2027-01-04",
+      "renewal_date": "2027-01-04",
+      "count": 1,
+      "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_domain_1",
+      "history": [
+        {
+          "date": "2027-01-04",
+          "amount_cents": 1400
+        }
+      ]
+    },
+    {
+      "vendor": "SoundWave Music",
+      "plan_name": "Monthly plan",
+      "cadence": "monthly",
+      "latest_cents": 1199,
+      "prev_cents": 1199,
+      "pct_change": null,
+      "currency": "USD",
+      "last_date": "2026-11-16",
+      "renewal_date": null,
+      "count": 2,
+      "gmail_url": "https://mail.google.com/mail/u/0/#all/demo_music_2",
+      "history": [
+        {
+          "date": "2026-10-16",
+          "amount_cents": 1199
+        },
+        {
+          "date": "2026-11-16",
+          "amount_cents": 1199
+        }
+      ]
+    }
+  ],
+  "unsubscribe_candidates": [
+    {
+      "sender_email": "deals@dailydealdigest.example",
+      "sender_domain": "dailydealdigest.example",
+      "sender_name": "Daily Deal Digest",
+      "total_count": 7,
+      "unread_count": 7,
+      "unread_ratio": 1.0,
+      "action": "safe_unsubscribe",
+      "one_click": true,
+      "unsubscribe_target": "https://dailydealdigest.example/unsub?u=123",
+      "auth_trusted": true,
+      "in_spam": false,
+      "sample_subject": "50% OFF Flash Sale #1 \u2014 Shop Now!",
+      "sample_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_news_0",
+      "score": 14.0
+    },
+    {
+      "sender_email": "promo@sketchy-offers.biz",
+      "sender_domain": "sketchy-offers.biz",
+      "sender_name": "Instant Crypto Bonus",
+      "total_count": 4,
+      "unread_count": 4,
+      "unread_ratio": 1.0,
+      "action": "block_or_spam",
+      "one_click": false,
+      "unsubscribe_target": "",
+      "auth_trusted": false,
+      "in_spam": true,
+      "sample_subject": "Claim your urgent bonus #1 before midnight!",
+      "sample_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_spam_0",
+      "score": 12.0
+    },
+    {
+      "sender_email": "hello@outdoorgearweekly.example",
+      "sender_domain": "outdoorgearweekly.example",
+      "sender_name": "Outdoor Gear Weekly",
+      "total_count": 5,
+      "unread_count": 5,
+      "unread_ratio": 1.0,
+      "action": "safe_unsubscribe",
+      "one_click": false,
+      "unsubscribe_target": "https://outdoorgearweekly.example/preferences/unsubscribe",
+      "auth_trusted": true,
+      "in_spam": false,
+      "sample_subject": "Weekend Clearance Picks #1 \u2014 Up to 40% Off",
+      "sample_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_gear_0",
+      "score": 10.0
+    },
+    {
+      "sender_email": "digest@neighborhoodbuzz.example",
+      "sender_domain": "neighborhoodbuzz.example",
+      "sender_name": "Neighborhood Buzz",
+      "total_count": 4,
+      "unread_count": 4,
+      "unread_ratio": 1.0,
+      "action": "filter_archive",
+      "one_click": false,
+      "unsubscribe_target": "",
+      "auth_trusted": true,
+      "in_spam": false,
+      "sample_subject": "Top 10 Local Posts This Week #1",
+      "sample_gmail_url": "https://mail.google.com/mail/u/0/#all/demo_forum_0",
+      "score": 8.0
+    }
+  ],
+  "allowlist": []
+}

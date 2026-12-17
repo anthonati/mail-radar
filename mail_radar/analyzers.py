@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from mail_radar.config import Config
+from mail_radar.config import Config, sanitize_http_url
 from mail_radar.db import Database, normalize_key
 from mail_radar.llm import BatchEmailInput, Extractor
 from mail_radar.redact import classify_prefilter, redact_sensitive_text
@@ -60,13 +60,14 @@ def _dollars_to_cents(val: Any) -> int | None:
 def _extract_unsub_target(header: str) -> str:
     if not header:
         return ""
-    urls = re.findall(r"<(https?://[^>]+)>", header)
-    if urls:
-        return urls[0]
-    mailtos = re.findall(r"<(mailto:[^>]+)>", header)
+    for raw_url in re.findall(r"<(https?://[^>]+)>", header, flags=re.I):
+        safe = sanitize_http_url(raw_url)
+        if safe:
+            return safe
+    mailtos = re.findall(r"<(mailto:[^>]+)>", header, flags=re.I)
     if mailtos:
-        return mailtos[0]
-    return header.strip()[:200]
+        return mailtos[0].strip()[:200]
+    return ""
 
 
 def _normalize_iso_date(val: Any) -> str | None:
